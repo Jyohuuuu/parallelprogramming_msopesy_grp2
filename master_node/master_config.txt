@@ -1,2 +1,0 @@
-image_dir=/home/ubuntu/msopesy/master_node/images
-port=5000

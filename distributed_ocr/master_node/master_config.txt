@@ -1,0 +1,2 @@
+image_dir=/root/msopesy/images
+port=5000
