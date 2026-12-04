@@ -84,7 +84,7 @@ cd ~/msopesy/
 - `labels.txt`
 - `images/` _(the folder containing all images)_
 
-### 💻 On the WORKER VMs (`~/msopesy/` on BOTH Worker 1 and Worker 2)
+###  On the WORKER VMs (`~/msopesy/` on BOTH Worker 1 and Worker 2)
 
 - `worker.py`
 - `worker_config.txt`
