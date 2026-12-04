@@ -1,0 +1,9 @@
+# Python packages for the distributed OCR pipeline (MP2).
+# master.py, run_benchmark.py and evaluate.py use only the standard library,
+# so only the worker VMs need these. tesserocr also needs the system packages
+# tesseract-ocr, libtesseract-dev, libleptonica-dev, pkg-config and python3-dev.
+#
+#   pip install -r requirements.txt
+numpy>=1.24
+Pillow>=10.0
+tesserocr>=2.7

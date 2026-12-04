@@ -1,0 +1,12 @@
+[Master] Listening on port 5000...
+[Master] Handling connection from ('10.20.201.39', 38192)
+[Master] Handling connection from ('10.20.201.39', 38206)
+[Master] Handling connection from ('10.20.201.41', 32784)
+[Master] Handling connection from ('10.20.201.41', 32786)
+[Master] All expected workers connected! STARTING.
+[Master] All tasks done in 0.157 seconds! Writing CSV...
+[Master] Signalling all workers to shut down...
+[Master] Images per worker node: 10.20.201.39=51, 10.20.201.41=49
+[Master] Shutdown complete.
+
+Final run: 2 worker nodes x 2 processes, 0.157 s, images per node: 10.20.201.39=51, 10.20.201.41=49

@@ -1,0 +1,46 @@
+# Three separate nodes as containers: one master and two worker nodes.
+# They use the same IPs as the lab VMs, so the code and config files are unchanged.
+# No volumes are shared: the master's image holds the images, the workers' image
+# holds only the worker code, and results are copied out with `docker cp`.
+#
+#   docker compose -f distributed_ocr/docker/docker-compose.yml up -d --build
+#
+# Each node gets its own 4 logical CPUs (2 cores), like a small VM.
+name: distributed-ocr
+
+services:
+  master:
+    build: { context: .., dockerfile: docker/Dockerfile.master }
+    image: distributed-ocr-master
+    container_name: ocr-master
+    hostname: master
+    init: true
+    cpuset: "8-11"
+    networks:
+      labnet: { ipv4_address: 10.20.201.40 }
+
+  hera:
+    build: { context: .., dockerfile: docker/Dockerfile.worker }
+    image: distributed-ocr-worker
+    container_name: ocr-hera
+    hostname: hera
+    init: true
+    cpuset: "0-3"
+    networks:
+      labnet: { ipv4_address: 10.20.201.39 }
+
+  athena:
+    build: { context: .., dockerfile: docker/Dockerfile.worker }
+    image: distributed-ocr-worker
+    container_name: ocr-athena
+    hostname: athena
+    init: true
+    cpuset: "4-7"
+    networks:
+      labnet: { ipv4_address: 10.20.201.41 }
+
+networks:
+  labnet:
+    ipam:
+      config:
+        - subnet: 10.20.201.0/24

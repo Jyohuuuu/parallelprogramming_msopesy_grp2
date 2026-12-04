@@ -1,0 +1,20 @@
+[FaultTest] 100 images, 2 worker nodes x 2 processes, mode=kill, stopping 10.20.201.41 after 3.0 s
+[Master] Listening on port 5000...
+[FaultTest] Started worker node 10.20.201.39
+[FaultTest] Started worker node 10.20.201.41
+[Master] Handling connection from ('10.20.201.39', 38900)
+[Master] Handling connection from ('10.20.201.39', 38898)
+[Master] Handling connection from ('10.20.201.41', 34578)
+[Master] Handling connection from ('10.20.201.41', 34584)
+[Master] All expected workers connected! STARTING.
+[FaultTest] >>> Worker node 10.20.201.41 killed <<<
+[Master] FAULT DETECTED: ('10.20.201.41', 34584) disconnected.
+[Master] Reassigned 1 images from ('10.20.201.41', 34584) back to PENDING: img0048.png
+[Master] FAULT DETECTED: ('10.20.201.41', 34578) disconnected.
+[Master] Reassigned 1 images from ('10.20.201.41', 34578) back to PENDING: img0046.png
+[Status] Pending: 34 | In Progress: 2 | Completed: 64 / 100
+[Master] All tasks done in 7.630 seconds! Writing CSV...
+[Master] Signalling all workers to shut down...
+[Master] Images per worker node: 10.20.201.39=74, 10.20.201.41=26
+[Master] Shutdown complete.
+[FaultTest] PASS: 100 images in the CSV, each exactly once.

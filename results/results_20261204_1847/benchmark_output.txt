@@ -1,0 +1,46 @@
+[Runner] 100 images, nodes [1, 2], processes per node [1, 2, 4], 5 timed runs each
+[Runner] Warm-up run (discarded)...
+[Runner] round 1: 1 node(s) x 1 processes -> 0.507 s  (10.20.201.39=100)
+[Runner] round 1: 2 node(s) x 1 processes -> 0.302 s  (10.20.201.39=52, 10.20.201.41=48)
+[Runner] round 1: 1 node(s) x 2 processes -> 0.253 s  (10.20.201.39=100)
+[Runner] round 1: 2 node(s) x 2 processes -> 0.156 s  (10.20.201.39=50, 10.20.201.41=50)
+[Runner] round 1: 1 node(s) x 4 processes -> 0.152 s  (10.20.201.39=100)
+[Runner] round 1: 2 node(s) x 4 processes -> 0.113 s  (10.20.201.39=50, 10.20.201.41=50)
+[Runner] round 2: 1 node(s) x 1 processes -> 0.474 s  (10.20.201.39=100)
+[Runner] round 2: 2 node(s) x 1 processes -> 0.248 s  (10.20.201.39=49, 10.20.201.41=51)
+[Runner] round 2: 1 node(s) x 2 processes -> 0.245 s  (10.20.201.39=100)
+[Runner] round 2: 2 node(s) x 2 processes -> 0.174 s  (10.20.201.39=49, 10.20.201.41=51)
+[Runner] round 2: 1 node(s) x 4 processes -> 0.135 s  (10.20.201.39=100)
+[Runner] round 2: 2 node(s) x 4 processes -> 0.096 s  (10.20.201.39=50, 10.20.201.41=50)
+[Runner] round 3: 1 node(s) x 1 processes -> 0.486 s  (10.20.201.39=100)
+[Runner] round 3: 2 node(s) x 1 processes -> 0.248 s  (10.20.201.39=49, 10.20.201.41=51)
+[Runner] round 3: 1 node(s) x 2 processes -> 0.246 s  (10.20.201.39=100)
+[Runner] round 3: 2 node(s) x 2 processes -> 0.133 s  (10.20.201.39=49, 10.20.201.41=51)
+[Runner] round 3: 1 node(s) x 4 processes -> 0.146 s  (10.20.201.39=100)
+[Runner] round 3: 2 node(s) x 4 processes -> 0.091 s  (10.20.201.39=49, 10.20.201.41=51)
+[Runner] round 4: 1 node(s) x 1 processes -> 0.503 s  (10.20.201.39=100)
+[Runner] round 4: 2 node(s) x 1 processes -> 0.255 s  (10.20.201.39=49, 10.20.201.41=51)
+[Runner] round 4: 1 node(s) x 2 processes -> 0.265 s  (10.20.201.39=100)
+[Runner] round 4: 2 node(s) x 2 processes -> 0.139 s  (10.20.201.39=50, 10.20.201.41=50)
+[Runner] round 4: 1 node(s) x 4 processes -> 0.135 s  (10.20.201.39=100)
+[Runner] round 4: 2 node(s) x 4 processes -> 0.094 s  (10.20.201.39=51, 10.20.201.41=49)
+[Runner] round 5: 1 node(s) x 1 processes -> 0.545 s  (10.20.201.39=100)
+[Runner] round 5: 2 node(s) x 1 processes -> 0.299 s  (10.20.201.39=49, 10.20.201.41=51)
+[Runner] round 5: 1 node(s) x 2 processes -> 0.265 s  (10.20.201.39=100)
+[Runner] round 5: 2 node(s) x 2 processes -> 0.164 s  (10.20.201.39=51, 10.20.201.41=49)
+[Runner] round 5: 1 node(s) x 4 processes -> 0.146 s  (10.20.201.39=100)
+[Runner] round 5: 2 node(s) x 4 processes -> 0.092 s  (10.20.201.39=51, 10.20.201.41=49)
+
+========================================================================
+BENCHMARK RESULTS
+========================================================================
+Procs/node Nodes  Mean T (s)  Std dev  S = T1/Tn  E = S/n
+         1     1       0.503    0.027       1.00     1.00
+         1     2       0.270    0.028       1.86     0.93
+         2     1       0.255    0.010       1.00     1.00
+         2     2       0.153    0.017       1.66     0.83
+         4     1       0.143    0.007       1.00     1.00
+         4     2       0.097    0.009       1.47     0.73
+
+Fastest configuration: 2 worker node(s) x 4 processes, T = 0.097 s, S = 1.47, E = 0.73
+Wrote benchmark_results.csv and benchmark_runs.csv

@@ -1,141 +1,281 @@
-# CSC611M Machine Projects: OCR Pipelines
+# CSC611M Machine Project 2: Distributed OCR Pipeline
 
-This repository contains the submission for Machine Project 2 (Distributed OCR).
+Lance Xavier Lim · Julian Johan Briones
 
----
+This folder extends the Machine Project 1 pipeline (`../parallel_ocr`) into a
+distributed system. One master node and two worker nodes run on separate
+Ubuntu VMs (or Docker containers, see below) and communicate only over TCP
+sockets. The master is the only node with the images. Each worker node runs
+`n_workers` processes, and each process requests an image, preprocesses it,
+runs Tesseract OCR on it and sends the text back. The master writes every
+result to one `ocr_results.csv`.
 
-## Project Structure
+| Node          | VM IP          | Files                       |
+| ------------- | -------------- | --------------------------- |
+| Master        | `10.20.201.40` | `master_node/` + `images/`  |
+| Worker node 1 | `10.20.201.39` | `worker_node/`              |
+| Worker node 2 | `10.20.201.41` | `worker_node/`              |
+
+## Folder layout
 
 ```text
-submission/
-│
-├── MP1_Parallel_OCR/        # Single-machine multi-threaded pipeline
-│
-├── MP2_Distributed_OCR/     # Multi-machine socket-based pipeline
-│   ├── README.md/
-│   ├── master_node/
-│   │   ├── master.py
-│   │   ├── master_config.txt
-│   │   ├── socket_utils.py
-│   │   ├── evaluate.py
-│   │   ├── labels.txt
-│   │   └── images/
-│   │
-│   └── worker_node/
-│       ├── worker.py
-│       ├── worker_config.txt
-│       ├── socket_utils.py
-│       ├── ocr.py
-│       ├── preprocess.py
-│       └── tessdata/
-│           └── eng.traineddata
+distributed_ocr/
+├── README.md
+├── requirements.txt         # Python packages for the worker VMs
+├── .dockerignore
+├── docker/                  # run all three nodes as containers on one PC
+│   ├── docker-compose.yml
+│   ├── Dockerfile.master
+│   ├── Dockerfile.worker
+│   └── run_in_docker.ps1
+├── master_node/
+│   ├── master.py            # image queue, task states, result collection, CSV
+│   ├── master_config.txt    # image_dir, port
+│   ├── socket_utils.py      # length-prefixed messages over TCP
+│   ├── run_benchmark.py     # speedup / efficiency benchmark (1 vs 2 nodes)
+│   ├── run_fault_test.py    # stops a worker node mid-run
+│   ├── evaluate.py          # character accuracy against labels.txt
+│   ├── labels.txt
+│   └── images/              # the 100 dataset images (master only)
+└── worker_node/
+    ├── worker.py            # starts n_workers processes
+    ├── worker_config.txt    # master_host, master_port, n_workers
+    ├── socket_utils.py      # same file as on the master
+    ├── preprocess.py        # median filter, opening, Otsu binarization
+    ├── ocr.py               # tesserocr engine, one per process
+    └── tessdata/eng.traineddata
 ```
 
-## General Setup
+## How it works
 
-The following steps describe how to prepare a fresh Ubuntu Virtual Machine (VM) to run either the Master or Worker nodes. You must run this setup on **every** VM you use.
+### Distribution (pull model)
 
-### 1. System Dependencies
+Every message, including the raw image bytes, is a 4-byte big-endian length
+followed by the data (`socket_utils.py`), so the receiver always reads a
+whole message.
 
-Update your package list and install Python, Pip, Tesseract, and the required C++ build tools for `tesserocr`.
+| Message                | Direction       | Meaning                                         |
+| ---------------------- | --------------- | ----------------------------------------------- |
+| `WAIT`, then `START`   | master → worker | wait until every expected process has connected |
+| `REQ_TASK`             | worker → master | this process is free and wants one image        |
+| `TASK:<file>` + bytes  | master → worker | the image's name, then its PNG bytes            |
+| `RESULT:<file>\|<text>\|<ms>` | worker → master | extracted text and processing time on the worker |
+| `SHUTDOWN`             | master → worker | every image is completed; exit                  |
+
+Workers ask for an image only when they are free, so a faster node takes
+more images. The processing time in the CSV is measured on the worker and
+covers decoding the image, preprocessing and OCR. Network time is not
+included.
+
+### Synchronization
+
+On the master (`master.py`), one thread handles each worker connection.
+The threads share this state:
+
+- `image_states`: every image is `PENDING`, `IN_PROGRESS` or `COMPLETED`.
+- `image_results`: the first result received for each image.
+- `worker_assignments`: which connection holds each `IN_PROGRESS` image.
+- `completed_by`: which worker node returned each image.
+
+One `threading.Lock` guards all of it. The rest of the coordination works
+like this:
+
+- `threading.Condition` (`state_changed`), built on that lock. A handler with
+  nothing `PENDING` to hand out waits on it, and does not tell its worker to
+  stop while other images are still `IN_PROGRESS`, because one of those may
+  come back if its node fails. It is notified when images are reassigned and
+  when the last image completes.
+- `threading.Event start_event`: the main thread sets it once the expected
+  number of worker processes has connected. Each handler waits on it before
+  sending `START`.
+- `threading.Event all_done_event`: set by the handler that records the last
+  result. Waiting handlers then send `SHUTDOWN`.
+- Results for an image that is already `COMPLETED` are ignored, so each image
+  appears exactly once.
+- The main thread joins every handler before it writes the CSV, so the CSV is
+  written once, after all handlers have finished.
+
+On each worker node (`worker.py`), the processes share no memory. Each one
+has its own socket and its own Tesseract engine, so a node needs no lock. The
+parent process only starts the children and joins them.
+
+### Fault tolerance
+
+The master notices a failed worker in two ways. If the worker disconnects,
+`recv` returns nothing or the socket raises an error; this happens when a
+process or node dies or is stopped with Ctrl+C. If the worker goes silent,
+sending nothing for `WORKER_TIMEOUT` = 10 s after `START`, the socket times
+out. The timeout catches a frozen node or a cut network, where no disconnect
+ever arrives.
+
+In both cases the handler's `finally` block calls `release_tasks()`. Under the
+lock, every image that connection held goes back to `PENDING`, and
+`notify_all()` wakes idle handlers so the surviving workers pick the images
+up. A late result from the failed worker cannot create a duplicate. A new
+worker can also connect during a run and is started immediately.
+
+## Setup (every VM)
 
 ```bash
 sudo apt update
-sudo apt install python3 python3-pip python3-venv tesseract-ocr libtesseract-dev -y
-sudo apt install python3-venv python3-full -y
-sudo apt install -y libtesseract-dev libleptonica-dev pkg-config python3-dev
-```
-
-### 2. Python Virtual Environment
-
-Because Ubuntu uses an "externally managed" system environment, we must use a virtual environment to install our Python packages.
-
-```bash
-# Create the environment
+sudo apt install -y python3 python3-pip python3-venv python3-full \
+    tesseract-ocr libtesseract-dev libleptonica-dev pkg-config python3-dev
+mkdir -p ~/msopesy && cd ~/msopesy
 python3 -m venv venv
-
-# Activate the environment
 source venv/bin/activate
-
-# Install the Python dependencies
-pip install tesserocr
-pip install pytesseract Pillow numpy
+pip install -r requirements.txt   # worker VMs; the master only needs the standard library
 ```
 
-### 3. Directory Setup
+Copy the files into `~/msopesy` (scp, not a shared folder):
 
-Create the project folders. (Note: `~/msopesy` was the root folder used during development; you can name it whatever you prefer, but ensure you update the paths in the config files accordingly).
+- Master VM: everything in `master_node/`, including `images/`.
+- Each worker VM: everything in `worker_node/`, including `tessdata/`, plus `requirements.txt`.
+
+Configuration (the same `worker_config.txt` on both worker nodes):
+
+```text
+# master_config.txt            # worker_config.txt
+image_dir=/root/msopesy/images  master_host=10.20.201.40
+port=5000                       master_port=5000
+                                n_workers=2
+```
+
+## Running one job
+
+On the master VM:
 
 ```bash
-# For the Master VM and Worker VMS
-mkdir -p ~/msopesy/
-cd ~/msopesy/
-
+cd ~/msopesy && source venv/bin/activate
+python3 master.py --workers 4      # total processes = 2 nodes x n_workers=2
 ```
 
-## CRITICAL: File Placement
+On each worker VM:
 
-### On the MASTER VM (`~/msopesy/`)
+```bash
+cd ~/msopesy && source venv/bin/activate
+python3 worker.py
+```
 
-- `master.py`
-- `master_config.txt`
-- `socket_utils.py`
-- `evaluate.py`
-- `labels.txt`
-- `images/` _(the folder containing all images)_
-
-###  On the WORKER VMs (`~/msopesy/` on BOTH Worker 1 and Worker 2)
-
-- `worker.py`
-- `worker_config.txt`
-- `socket_utils.py`
-- `ocr.py`
-- `preprocess.py`
-- `tessdata/` _(the folder containing `eng.traineddata`)_
-
-## How to Run MP2 (Distributed)
-
-MP2 requires at least three separate machines/containers (1 Master, 2 Workers).
-
-### Step 1: Configure the Nodes
-
-- **Master Node:** Open `master_config.txt` and set `image_dir` to the absolute path of your images folder, and set `port=5000`.
-- **Worker Nodes:** Open `worker_config.txt` on both workers. Set `master_host` to the IP address of your Master VM, and set `n_workers=2` (or however many processes you want to run per machine).
-
-### Step 2: Start the System
-
-1. **On the Master VM**, run:
-
-   ```bash
-   cd ~/msopesy/master_node
-   source venv/bin/activate
-   python3 master.py --workers 4
-   ```
-
-   _(Note: `--workers 4` tells the Master to wait for 4 connections total. If you have 2 VMs with `n_workers=2`, that equals 4 connections)._
-
-2. **On Worker VM 1**, run:
-
-   ```bash
-   cd ~/msopesy/worker_node
-   source venv/bin/activate
-   python3 worker.py
-   ```
-
-3. **On Worker VM 2**, run:
-
-   ```bash
-   cd ~/msopesy/worker_node
-   source venv/bin/activate
-   python3 worker.py
-   ```
-
-### Step 3: Output
-
-Once all images are processed, the Master will automatically write `ocr_results.csv` and shut down. You can verify the accuracy by running the provided `evaluate.py` script on the Master VM:
+The master starts the clock once all 4 processes have connected, by which
+time their OCR engines are loaded. It prints its progress, how many
+images each node completed and the total time, then writes `ocr_results.csv`
+(`id, filename, text, processing_time_ms`). Every node then exits.
 
 ```bash
 python3 evaluate.py --results ocr_results.csv --labels labels.txt
 ```
 
----
+`evaluate.py` reports character accuracy; the project requires at least 50%.
+On this dataset the pipeline reaches 94.15%.
+
+## Fault-tolerance run
+
+Allow SSH without a password from the master to both workers once:
+
+```bash
+ssh-keygen -t ed25519            # press Enter at every prompt
+ssh-copy-id root@10.20.201.39
+ssh-copy-id root@10.20.201.41
+```
+
+To run it automatically, use `run_fault_test.py` on the master. It also saves
+the output to `fault_test_log.txt`.
+
+```bash
+python3 run_fault_test.py                 # kills worker node 2 after 3 s
+python3 run_fault_test.py --mode freeze   # freezes it; detected by the 10 s timeout
+```
+
+For a live demo, run it by hand: start `master.py --workers 4`, then
+`python3 worker.py --delay 0.5` on both workers. `--delay` makes each process
+wait 0.5 s after every image, so the run lasts about 15 seconds (about 20 if
+a node is stopped). The wait is not counted in the processing time. Press
+Ctrl+C on worker node 2 and the master prints `FAULT DETECTED`, then
+`Reassigned ... back to PENDING`. Worker node 1 finishes the remaining
+images, and the CSV still has each image exactly once.
+
+## Benchmark
+
+On the master, after the SSH setup above:
+
+```bash
+python3 run_benchmark.py                # 1 and 2 worker nodes, n_workers from the config
+python3 run_benchmark.py --procs 1 2 4  # also vary processes per node
+```
+
+For every run, the script starts `master.py` and then `worker.py` on the
+first n worker VMs over SSH, and reads the time the master reports from
+`START` to the last result. Every node in a run uses the same `n_workers`,
+and the script restores the original value afterwards. After one discarded
+warm-up run, it repeats every configuration 5 times (`--runs`). The
+configurations take turns, so any drift on the VMs affects each of them
+equally. The benchmark stops if any run's CSV is missing an image, has a
+duplicate, or differs from the warm-up text.
+
+```text
+S = T1 / Tn      E = S / n      (n = worker nodes; T1 and Tn use the same n_workers)
+```
+
+Output: `benchmark_results.csv` (mean, std dev, min, max, S and E per
+configuration) and `benchmark_runs.csv` (every run, with images per node).
+An existing `ocr_results.csv` is kept.
+
+## Running on Docker (one PC)
+
+The spec allows a node to be a container. `docker/docker-compose.yml` starts
+three containers on a private Docker network that uses the VMs' addresses, so
+the code, config files and scripts are unchanged:
+
+| Container    | Role          | IP             | Logical CPUs |
+| ------------ | ------------- | -------------- | ------------ |
+| `ocr-master` | master        | `10.20.201.40` | 8-11         |
+| `ocr-hera`   | worker node 1 | `10.20.201.39` | 0-3          |
+| `ocr-athena` | worker node 2 | `10.20.201.41` | 4-7          |
+
+The containers share no volume or folder. Only the master's image contains
+the images, the worker image holds only `worker_node/`, and results come out
+with `docker cp`. Each node is pinned to its own 4 logical CPUs, so adding a
+worker node adds CPUs as it would on separate machines. All three still share
+one physical CPU and memory bus.
+
+Requires Docker Desktop (WSL 2 backend, virtualization enabled in the BIOS).
+From the repository root:
+
+```powershell
+docker compose -f distributed_ocr/docker/docker-compose.yml up -d --build
+powershell -ExecutionPolicy Bypass -File distributed_ocr/docker/run_in_docker.ps1
+```
+
+`run_in_docker.ps1` sets up SSH from the master to both workers, runs the
+full session on the master (`presentation/vm_session.sh`: both fault tests,
+the benchmark, the final run and `evaluate.py`), and copies the results archive
+to `results/`. Stop the containers with
+`docker compose -f distributed_ocr/docker/docker-compose.yml down`.
+
+## Results
+
+From the Docker run in `results/results_20261204_1847/` (100 images, mean of
+5 runs per configuration, T in seconds):
+
+| Processes/node | Worker nodes | Mean T | Std dev | S = T1/Tn | E = S/n |
+| -------------- | ------------ | ------ | ------- | --------- | ------- |
+| 1              | 1            | 0.503  | 0.027   | 1.00      | 1.00    |
+| 1              | 2            | 0.270  | 0.028   | 1.86      | 0.93    |
+| 2              | 1            | 0.255  | 0.010   | 1.00      | 1.00    |
+| 2              | 2            | 0.153  | 0.017   | 1.66      | 0.83    |
+| 4              | 1            | 0.143  | 0.007   | 1.00      | 1.00    |
+| 4              | 2            | 0.097  | 0.009   | 1.47      | 0.73    |
+
+The optimal configuration is 2 worker nodes x 4 processes at 0.097 s. That is
+S = 1.47 against one node with 4 processes, and about 5x faster than one node
+with one process. The pull model split the images about 50/50.
+
+Both fault-tolerance runs passed with all 100 images exactly once. Killing
+worker node 2 reassigned 2 images and left a 74/26 split. Freezing it was
+detected by the 10 s timeout, reassigned 2 images and left a 72/28 split.
+Character accuracy is 94.15% (`evaluate_output.txt`).
+
+The master and the workers set `TCP_NODELAY` on every connection. Without it,
+Nagle's algorithm held back the image bytes that follow each `TASK` header
+until a delayed ACK arrived, which added about 40 ms per image. One process
+then took 4.5 s for 100 images instead of 0.5 s.

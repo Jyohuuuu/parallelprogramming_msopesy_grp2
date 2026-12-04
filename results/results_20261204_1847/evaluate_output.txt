@@ -1,0 +1,7 @@
+Images                        : 100
+Label characters              : 838
+Character accuracy            : 94.15%
+Character accuracy (any case) : 94.15%
+Exact word matches            : 77/100
+
+PASS: at least 50% of characters recognized.

@@ -1,0 +1,22 @@
+[FaultTest] 100 images, 2 worker nodes x 2 processes, mode=freeze, stopping 10.20.201.41 after 3.0 s
+[Master] Listening on port 5000...
+[FaultTest] Started worker node 10.20.201.39
+[FaultTest] Started worker node 10.20.201.41
+[Master] Handling connection from ('10.20.201.39', 54408)
+[Master] Handling connection from ('10.20.201.39', 54424)
+[Master] Handling connection from ('10.20.201.41', 38350)
+[Master] Handling connection from ('10.20.201.41', 38356)
+[Master] All expected workers connected! STARTING.
+[FaultTest] >>> Worker node 10.20.201.41 frozen <<<
+[Status] Pending: 30 | In Progress: 4 | Completed: 66 / 100
+[Status] Pending: 0 | In Progress: 2 | Completed: 98 / 100
+[Master] WORKER TIMEOUT: ('10.20.201.41', 38356) went silent for 10 seconds. Reassigning...
+[Master] Reassigned 1 images from ('10.20.201.41', 38356) back to PENDING: img0040.png
+[Master] WORKER TIMEOUT: ('10.20.201.41', 38350) went silent for 10 seconds. Reassigning...
+[Master] Reassigned 1 images from ('10.20.201.41', 38350) back to PENDING: img0093.png
+[Status] Pending: 0 | In Progress: 0 | Completed: 100 / 100
+[Master] All tasks done in 13.100 seconds! Writing CSV...
+[Master] Signalling all workers to shut down...
+[Master] Images per worker node: 10.20.201.39=72, 10.20.201.41=28
+[Master] Shutdown complete.
+[FaultTest] PASS: 100 images in the CSV, each exactly once.

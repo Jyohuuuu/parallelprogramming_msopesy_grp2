@@ -1,0 +1,7 @@
+**/__pycache__
+**/*.pyc
+master_node/ocr_results.csv*
+master_node/benchmark_*.csv
+master_node/fault_test_*
+master_node/results_*
+docker/

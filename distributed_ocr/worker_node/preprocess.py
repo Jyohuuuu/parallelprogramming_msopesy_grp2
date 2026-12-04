@@ -16,14 +16,13 @@ These settings were chosen by measuring character accuracy against
 labels.txt for several variants. Larger median filters erode thin strokes,
 and upscaling made results worse on this dataset.
 
-Why numpy instead of Pillow's MedianFilter/MaxFilter/MinFilter: Pillow's
-rank filters hold the GIL, so they ran one at a time no matter how many
-worker threads existed (about 45% of the per-image work). The numpy versions
-below produce byte-identical results about 15x faster, which shrinks the
-serialized part of each worker's job and lets threads scale.
+Why numpy instead of Pillow's MedianFilter/MaxFilter/MinFilter: in MP1 the
+workers were threads, and Pillow's rank filters hold the GIL, so they ran one
+at a time. The numpy versions below produce byte-identical results about 15x
+faster, which also shortens each worker process's job here.
 
-Every function is pure (no shared state), so it is safe to call from many
-worker threads at once.
+Every function is pure (no shared state), so each worker process can call
+them without any locking.
 """
 
 import numpy as np

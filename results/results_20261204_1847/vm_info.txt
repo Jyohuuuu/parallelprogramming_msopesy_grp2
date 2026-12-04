@@ -1,0 +1,5 @@
+10.20.201.39 hera: 4 CPUs, 1962 MB RAM
+n_workers=2
+10.20.201.41 athena: 4 CPUs, 1962 MB RAM
+n_workers=2
+master master: 4 CPUs, python Python 3.12.16

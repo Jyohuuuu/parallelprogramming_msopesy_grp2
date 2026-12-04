@@ -3,11 +3,9 @@ Tesseract OCR inference through tesserocr (in-process Tesseract C++ API).
 
 Design notes
 ------------
-* Each OCR worker thread creates its OWN engine with ``create_engine()`` and
+* Each worker process creates its OWN engine with ``create_engine()`` and
   uses it for every image it processes. Engines are never shared between
-  threads, so no lock is needed around inference (thread confinement).
-* tesserocr releases the GIL while Tesseract recognizes an image, so several
-  worker threads run OCR truly in parallel on different CPU cores.
+  processes, so no lock is needed around inference.
 * The engine stays loaded for the worker's lifetime, so the language model is
   read once per worker instead of once per image, and no external process is
   started per image (pytesseract launches tesseract.exe for every call).
@@ -17,7 +15,7 @@ Design notes
 import os
 
 # Each Tesseract engine should use a single core: parallelism comes from our
-# worker threads, not from OpenMP threads inside Tesseract. This must be set
+# worker processes, not from OpenMP threads inside Tesseract. This must be set
 # before the Tesseract library is loaded.
 os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 
@@ -39,8 +37,8 @@ def check_ocr_setup():
     """
     Verify the language model is present; return the Tesseract version.
 
-    Called once by the main thread before any worker starts, so a missing
-    model is reported immediately instead of by every worker.
+    Called once by worker.py before it starts the worker processes, so a
+    missing model is reported immediately instead of by every process.
     """
     model_path = TESSDATA_DIR / f"{LANGUAGE}.traineddata"
 
@@ -75,6 +73,6 @@ def clean_text(raw_text):
 
 
 def recognize(engine, image):
-    """Run OCR on a PIL image with this thread's engine; return clean text."""
+    """Run OCR on a PIL image with this process's engine; return clean text."""
     engine.SetImage(image)
     return clean_text(engine.GetUTF8Text())
