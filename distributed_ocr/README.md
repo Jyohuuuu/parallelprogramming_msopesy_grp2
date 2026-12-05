@@ -278,11 +278,11 @@ with the right password. Add the key by hand from each worker's Proxmox console:
 ```bash
 # on the master
 ssh-keygen -t ed25519                  # press Enter at every prompt
-cat ~/.ssh/id_ed25519.pub              # copy the whole line (public key only)
+cat ~/.ssh/id_ed25519.pub 
 
 # on each worker, in the Proxmox console
 mkdir -p ~/.ssh && chmod 700 ~/.ssh
-echo "<paste the full public key line here>" >> ~/.ssh/authorized_keys
+echo "<key>" >> ~/.ssh/authorized_keys
 chmod 600 ~/.ssh/authorized_keys
 ```
 
