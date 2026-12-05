@@ -4,7 +4,8 @@ Lance Xavier Lim · Julian Johan Briones
 
 This folder extends the Machine Project 1 pipeline (`../parallel_ocr`) into a
 distributed system. One master node and two worker nodes run on separate
-Ubuntu VMs (or Docker containers, see below) and communicate only over TCP
+Ubuntu VMs on the CCS cloud (Proxmox), or as Docker containers on one PC (see
+below), and communicate only over TCP
 sockets. The master is the only node with the images. Each worker node runs
 `n_workers` processes, and each process requests an image, preprocesses it,
 runs Tesseract OCR on it and sends the text back. The master writes every
@@ -178,6 +179,10 @@ ssh-copy-id root@10.20.201.39
 ssh-copy-id root@10.20.201.41
 ```
 
+On the CCS cloud VMs, root password login is usually disabled, so
+`ssh-copy-id` can fail with `Permission denied`. Add the key by hand instead
+(see "SSH from the master to the workers" in the Proxmox section below).
+
 To run it automatically, use `run_fault_test.py` on the master. It also saves
 the output to `fault_test_log.txt`.
 
@@ -220,6 +225,124 @@ Output: `benchmark_results.csv` (mean, std dev, min, max, S and E per
 configuration) and `benchmark_runs.csv` (every run, with images per node).
 An existing `ocr_results.csv` is kept.
 
+## Running on the CCS cloud (Proxmox)
+
+The project also runs on three Ubuntu VMs on the CCS cloud, which is hosted on
+Proxmox. The VMs use the addresses in the table at the top and need no Docker.
+"Setup (every VM)" and "Running one job" above apply unchanged; this section
+covers what is specific to the VMs.
+
+### Before the first run
+
+On the master (`10.20.201.40`):
+
+```bash
+cd ~/msopesy && cat master_config.txt     # image_dir=/root/msopesy/images, port=5000
+ip a | grep 10.20.201                     # confirms this VM is 10.20.201.40
+ls                                        # master.py, images/, run_fault_test.py, run_benchmark.py, evaluate.py, labels.txt
+```
+
+On each worker (`10.20.201.39`, `10.20.201.41`):
+
+```bash
+cd ~/msopesy && cat worker_config.txt     # master_host=10.20.201.40, master_port=5000, n_workers=2
+ls                                        # worker.py, ocr.py, preprocess.py, socket_utils.py, tessdata/
+```
+
+The virtual environment must be at exactly `~/msopesy/venv` on both workers.
+`run_fault_test.py` and `run_benchmark.py` start the workers over SSH with
+`cd ~/msopesy && source venv/bin/activate`, and fail with
+`venv/bin/activate: No such file or directory` if it is somewhere else. If it
+was created elsewhere (for example `/root/venv`), link it:
+
+```bash
+ln -s /root/venv ~/msopesy/venv
+```
+
+Check both workers from the master, exactly as the scripts will run them:
+
+```bash
+for ip in 10.20.201.39 10.20.201.41; do
+  ssh root@$ip "cd ~/msopesy && source venv/bin/activate && python3 -c 'import tesserocr; print(\"ok\")'"
+done
+```
+
+Each should print `ok`.
+
+### SSH from the master to the workers
+
+`ssh-copy-id` only works if the worker accepts root password login. Ubuntu's
+default (`PermitRootLogin prohibit-password`) rejects it, so it can fail even
+with the right password. Add the key by hand from each worker's Proxmox console:
+
+```bash
+# on the master
+ssh-keygen -t ed25519                  # press Enter at every prompt
+cat ~/.ssh/id_ed25519.pub              # copy the whole line (public key only)
+
+# on each worker, in the Proxmox console
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+echo "<paste the full public key line here>" >> ~/.ssh/authorized_keys
+chmod 600 ~/.ssh/authorized_keys
+```
+
+Test from the master. Both commands must print the worker's hostname without
+asking for a password:
+
+```bash
+ssh -o PasswordAuthentication=no root@10.20.201.39 hostname
+ssh -o PasswordAuthentication=no root@10.20.201.41 hostname
+```
+
+### Running on the VMs
+
+For a manual run, start the master first. The workers connect to it and wait
+for `START`.
+
+```bash
+# master
+cd ~/msopesy && source venv/bin/activate
+python3 master.py --workers 4
+
+# each worker
+cd ~/msopesy && source venv/bin/activate
+python3 worker.py
+```
+
+`run_fault_test.py` and `run_benchmark.py` (run on the master) start the
+master and the workers themselves over SSH, so do not start them by hand at
+the same time. A worker started this way writes its output to
+`~/msopesy/worker.log` on that worker, not to the console. The master's output
+is saved to `fault_test_log.txt` and the benchmark CSVs.
+
+```bash
+python3 run_fault_test.py                 # kill mode
+python3 run_fault_test.py --mode freeze   # freeze mode, caught by the 10 s timeout
+python3 run_benchmark.py --procs 1 2 4
+```
+
+Leave the VMs idle while the benchmark runs, because other work distorts the
+timings. After an interrupted or failed run, clean up before starting again:
+
+```bash
+pkill -f master.py
+ssh root@10.20.201.39 "pkill -f worker.py"
+ssh root@10.20.201.41 "pkill -f worker.py"
+```
+
+### Troubleshooting
+
+- **Workers report `Connection refused`.** The master is not running yet, or
+  `master_host` is wrong. From a worker, `nc -zv 10.20.201.40 5000` should
+  succeed while the master is waiting.
+- **The master waits forever.** Fewer processes connected than `--workers`.
+  `--workers` must equal worker nodes x `n_workers`, and `n_workers` must match
+  on both workers.
+- **`Address already in use` on port 5000.** A master from an earlier run is
+  still alive. Run `pkill -f master.py`.
+- **`Permission denied (publickey)` from the scripts.** Passwordless SSH is
+  not set up for that worker; repeat the SSH steps above.
+
 ## Running on Docker (one PC)
 
 The spec allows a node to be a container. `docker/docker-compose.yml` starts
@@ -254,6 +377,8 @@ to `results/`. Stop the containers with
 
 ## Results
 
+### Docker run
+
 From the Docker run in `results/results_20261204_1847/` (100 images, mean of
 5 runs per configuration, T in seconds):
 
@@ -274,6 +399,32 @@ Both fault-tolerance runs passed with all 100 images exactly once. Killing
 worker node 2 reassigned 2 images and left a 74/26 split. Freezing it was
 detected by the 10 s timeout, reassigned 2 images and left a 72/28 split.
 Character accuracy is 94.15% (`evaluate_output.txt`).
+
+### CCS cloud (Proxmox) run
+
+From the CCS cloud run (`python3 run_benchmark.py --procs 1 2 4`, 100 images,
+mean of 5 runs per configuration, T in seconds):
+
+| Processes/node | Worker nodes | Mean T | Std dev | S = T1/Tn | E = S/n |
+| -------------- | ------------ | ------ | ------- | --------- | ------- |
+| 1              | 1            | 0.493  | 0.003   | 1.00      | 1.00    |
+| 1              | 2            | 0.254  | 0.002   | 1.94      | 0.97    |
+| 2              | 1            | 0.250  | 0.002   | 1.00      | 1.00    |
+| 2              | 2            | 0.133  | 0.004   | 1.88      | 0.94    |
+| 4              | 1            | 0.240  | 0.004   | 1.00      | 1.00    |
+| 4              | 2            | 0.132  | 0.002   | 1.81      | 0.91    |
+
+The optimal configuration is 2 worker nodes x 4 processes at 0.132 s. That is
+S = 1.81 against one node with 4 processes, and about 3.7x faster than one node
+with one process. Adding a second node gives E between 0.91 and 0.97 in every
+case. Going from 2 to 4 processes per node barely helps (0.250 s to 0.240 s on
+one node, 0.133 s to 0.132 s on two).
+
+Fault-tolerance runs (kill and freeze): TBD. Record the number of images
+reassigned, the per-node split and whether all 100 images appear exactly once
+(`fault_test_log.txt`). Character accuracy: TBD (`evaluate.py`).
+
+### Network note
 
 The master and the workers set `TCP_NODELAY` on every connection. Without it,
 Nagle's algorithm held back the image bytes that follow each `TASK` header
